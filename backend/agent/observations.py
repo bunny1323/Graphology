@@ -7,6 +7,7 @@ from typing import Literal
 
 from google.genai import types as genai_types
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
 from config import VISION_MODEL, get_gemini_client
 
@@ -676,7 +677,16 @@ def extract_handwriting_observations(image_bytes: bytes) -> HandwritingObservati
         ),
     }
     try:
-        response = get_gemini_client().models.generate_content(**request)
+        @retry(
+            wait=wait_exponential(multiplier=2, min=4, max=60),
+            stop=stop_after_attempt(5),
+            retry=retry_if_exception_type(Exception),
+            reraise=True,
+        )
+        def _call_gemini():
+            return get_gemini_client().models.generate_content(**request)
+
+        response = _call_gemini()
     except RuntimeError as exc:
         # A stale cached SDK client can survive a development reload. Recreate
         # it once so an old closed transport does not turn every result into an
