@@ -11,7 +11,7 @@ AI-powered handwriting analysis system using Gemini AI.
 
 ## Clone the Repository
 
-git clone https://github.com/rarihant14/Graphology.git
+git clone https://github.com/bunny1323/Graphology.git
 cd Graphology
 
 ##Backend Setup
