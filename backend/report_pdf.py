@@ -34,87 +34,74 @@ _PAGE_WIDTH, _PAGE_HEIGHT = A4
 _MARGIN = 18 * mm
 _CONTENT_WIDTH = _PAGE_WIDTH - 2 * _MARGIN
 _BASE = getSampleStyleSheet()
-_STYLES = {
-    "title": ParagraphStyle(
-        "ReportTitle", parent=_BASE["Title"], fontName="Helvetica-Bold",
-        fontSize=26, leading=32, textColor=_INK, alignment=0, spaceAfter=9,
-    ),
-    "subtitle": ParagraphStyle(
-        "ReportSubtitle", parent=_BASE["BodyText"], fontSize=12,
-        leading=18, textColor=_MUTED, spaceAfter=14,
-    ),
-    "category": ParagraphStyle(
-        "CategoryTitle", parent=_BASE["Heading2"], fontName="Helvetica-Bold",
-        fontSize=14, leading=18, textColor=_PURPLE, spaceBefore=16, spaceAfter=9,
-    ),
-    "body": ParagraphStyle(
-        "ReportBody", parent=_BASE["BodyText"], fontSize=11.2,
-        leading=17, textColor=_INK,
-    ),
-    "small": ParagraphStyle(
-        "ReportSmall", parent=_BASE["BodyText"], fontSize=9.5,
-        leading=13, textColor=_MUTED,
-    ),
-    "footer": ParagraphStyle(
-        "ReportFooter", parent=_BASE["BodyText"], fontSize=8,
-        leading=10, textColor=_MUTED, alignment=TA_CENTER,
-    ),
-    "metric": ParagraphStyle(
-        "ReportMetric", parent=_BASE["BodyText"], fontName="Helvetica-Bold",
-        fontSize=27, leading=30, textColor=_PURPLE, alignment=TA_CENTER,
-    ),
-    "metric_label": ParagraphStyle(
-        "ReportMetricLabel", parent=_BASE["BodyText"], fontName="Helvetica-Bold",
-        fontSize=9, leading=12, textColor=_INK, alignment=TA_CENTER,
-    ),
-    "cover_brand": ParagraphStyle(
-        "CoverBrand", parent=_BASE["BodyText"], fontName="Helvetica-Bold",
-        fontSize=12, leading=14, textColor=colors.HexColor("#9fe4f4"), alignment=TA_CENTER,
-    ),
-    "cover_title": ParagraphStyle(
-        "CoverTitle", parent=_BASE["Title"], fontName="Helvetica-Bold",
-        fontSize=22, leading=25, textColor=colors.white, alignment=TA_CENTER,
-    ),
-    "cover_body": ParagraphStyle(
-        "CoverBody", parent=_BASE["BodyText"], fontSize=9.5,
-        leading=13, textColor=colors.white, alignment=TA_CENTER,
-    ),
-    "cover_prepared": ParagraphStyle(
-        "CoverPrepared", parent=_BASE["BodyText"], fontName="Helvetica-Bold",
-        fontSize=12, leading=15, textColor=colors.white, alignment=TA_CENTER,
-    ),
-    "cover_name": ParagraphStyle(
-        "CoverName", parent=_BASE["BodyText"], fontSize=12,
-        leading=15, textColor=colors.white, alignment=TA_CENTER,
-    ),
-    "cover_footer": ParagraphStyle(
-        "CoverFooter", parent=_BASE["BodyText"], fontSize=7,
-        leading=9, textColor=colors.HexColor("#7890b5"), alignment=TA_LEFT,
-    ),
-    "banner_title": ParagraphStyle(
-        "BannerTitle", parent=_BASE["Title"], fontName="Helvetica-Bold",
-        fontSize=20, leading=25, textColor=colors.white, spaceAfter=3,
-    ),
-    "banner_subtitle": ParagraphStyle(
-        "BannerSubtitle", parent=_BASE["BodyText"], fontSize=10.5,
-        leading=14, textColor=colors.HexColor("#ede9fe"),
-    ),
-}
+
+# Header image configuration
+_HEADER_IMAGE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "header.jpeg")
+_HEADER_FULL_WIDTH = _PAGE_WIDTH
+_DEFAULT_HEADER_HEIGHT = 58 * mm
+_HEADER_MAX_HEIGHT = 58 * mm
+
+_calculated_header_height = None
+
+def _header_scaled_size():
+    """Return (draw_width, scaled_height) for the header scaled to full page width."""
+    if os.path.exists(_HEADER_IMAGE_PATH):
+        try:
+            from PIL import Image as PILImage
+            with PILImage.open(_HEADER_IMAGE_PATH) as source:
+                img_width, img_height = source.size
+            scale = _HEADER_FULL_WIDTH / img_width
+            return _HEADER_FULL_WIDTH, img_height * scale
+        except Exception:
+            pass
+    return _HEADER_FULL_WIDTH, _DEFAULT_HEADER_HEIGHT
 
 
-def _escape(value: str) -> str:
-    return html.escape(value or "", quote=True)
+def _calculate_header_height():
+    """Visible header height: full image, full width, slightly compressed."""
+    global _calculated_header_height
+    if _calculated_header_height is not None:
+        return _calculated_header_height
+    _, scaled_height = _header_scaled_size()
+    _calculated_header_height = min(scaled_height, _HEADER_MAX_HEIGHT)
+    return _calculated_header_height
 
 
-def _footer(canvas, document) -> None:
+def _draw_header(canvas, doc):
+    """Draw the whole header at full width with a slight vertical compression (no crop)."""
+    if not os.path.exists(_HEADER_IMAGE_PATH):
+        return
+    try:
+        draw_width, scaled_height = _header_scaled_size()
+        draw_height = min(scaled_height, _HEADER_MAX_HEIGHT)
+        x = 0
+        y = _PAGE_HEIGHT - draw_height
+        canvas.drawImage(
+            _HEADER_IMAGE_PATH, x, y,
+            width=draw_width, height=draw_height,
+            preserveAspectRatio=False, anchor='n',
+        )
+    except Exception:
+        pass
+
+
+def _footer(canvas, doc):
+    """Draw footer on every page."""
     canvas.saveState()
+    # Draw header
+    _draw_header(canvas, doc)
+    # Draw footer line and text
     canvas.setStrokeColor(_LINE)
     canvas.line(_MARGIN, 13 * mm, _PAGE_WIDTH - _MARGIN, 13 * mm)
     canvas.setFont("Helvetica", 8)
     canvas.setFillColor(_MUTED)
     canvas.drawString(_MARGIN, 9 * mm, "INKSIGHT · Reflective handwriting report")
-    canvas.drawRightString(_PAGE_WIDTH - _MARGIN, 9 * mm, str(document.page))
+    canvas.drawRightString(_PAGE_WIDTH - _MARGIN, 9 * mm, str(doc.page))
     canvas.restoreState()
+
+
+def _escape(value: str) -> str:
+    return html.escape(value or "", quote=True)
 
 
 def _sample_image(image_b64: str | None):
@@ -243,41 +230,35 @@ def _radar_chart(profile):
     drawing = Drawing(220, 190)
     center_x, center_y, radius = 105, 88, 60
     values = [dimension.score for dimension in profile.dimensions[:7]]
-    points = []
+    
+    # Axes
     for index in range(7):
         angle = pi / 2 + (2 * pi * index / 7)
         x = center_x + radius * cos(angle)
         y = center_y + radius * sin(angle)
-        drawing.add(Line(center_x, center_y, x, y, strokeColor=_LINE, strokeWidth=0.5))
-        points.extend([x, y])
-    drawing.add(Polygon(points, strokeColor=_LINE, fillColor=None, strokeWidth=0.7))
-    profile_points = []
-    for index, value in enumerate(values):
+        drawing.add(Line(center_x, center_y, x, y, strokeColor=_LINE, strokeWidth=0.8))
+    
+    # Polygon
+    poly_points = []
+    for index, val in enumerate(values):
         angle = pi / 2 + (2 * pi * index / 7)
-        profile_points.extend([
-            center_x + radius * (value / 100) * cos(angle),
-            center_y + radius * (value / 100) * sin(angle),
-        ])
-    drawing.add(Polygon(profile_points, strokeColor=_PURPLE, fillColor=colors.HexColor("#e9d5ff"), strokeWidth=1.5))
-    drawing.add(String(67, 5, "PROFILE RADAR", fontSize=7, fillColor=_MUTED))
-    return drawing
-
-
-def _score_bars(profile):
-    """Create a compact, colorful comparison diagram for all seven dimensions."""
-    drawing = Drawing(_CONTENT_WIDTH, 145)
-    palette = ["#7c3aed", "#2563eb", "#0891b2", "#059669", "#d97706", "#db2777", "#9333ea"]
-    left, bar_left, bar_width = 0, 155, _CONTENT_WIDTH - 205
-    for index, dimension in enumerate(profile.dimensions[:7]):
-        y = 124 - index * 18
-        label = dimension.label[:22]
-        drawing.add(String(left, y + 3, label, fontSize=7.5, fillColor=_INK))
-        drawing.add(Line(bar_left, y + 5, bar_left + bar_width, y + 5, strokeColor=_LINE, strokeWidth=7))
-        drawing.add(Line(bar_left, y + 5, bar_left + bar_width * dimension.score / 100, y + 5,
-                         strokeColor=colors.HexColor(palette[index]), strokeWidth=7))
-        drawing.add(String(bar_left + bar_width + 8, y + 2, str(dimension.score), fontSize=7.5, fillColor=_INK))
-    drawing.add(String(bar_left, 2, "0", fontSize=7, fillColor=_MUTED))
-    drawing.add(String(bar_left + bar_width - 12, 2, "100", fontSize=7, fillColor=_MUTED))
+        r = radius * (val / 100.0)
+        x = center_x + r * cos(angle)
+        y = center_y + r * sin(angle)
+        poly_points.append(x)
+        poly_points.append(y)
+    
+    from reportlab.graphics.shapes import Polygon as RLPolygon
+    drawing.add(RLPolygon(poly_points, fillColor=colors.HexColor("#a78bfa"), fillOpacity=0.25, strokeColor=_PURPLE, strokeWidth=1.5))
+    
+    # Labels
+    for index, dim in enumerate(profile.dimensions[:7]):
+        angle = pi / 2 + (2 * pi * index / 7)
+        lx = center_x + (radius + 12) * cos(angle)
+        ly = center_y + (radius + 12) * sin(angle)
+        drawing.add(String(lx, ly, _escape(dim.label), fontSize=7, textAnchor="middle", fillColor=_MUTED))
+    
+    drawing.add(String(center_x, 15, "PROFILE RADAR", fontSize=8, textAnchor="middle", fillColor=_MUTED))
     return drawing
 
 
@@ -309,85 +290,68 @@ def _append_profile_pages(story, profile, summary, name: str):
     story.append(PageBreak())
     _page_title(story, "Your Handwriting", "The image is the source. The interpretation stays grounded in what is visible.")
     story.append(Paragraph("PRIMARY VISIBLE CUES", _STYLES["category"]))
-    story.append(Paragraph(summary.method_confidence.method, _STYLES["body"]))
+    method_text = summary.method_confidence.method if summary and summary.method_confidence else "The report uses visible letter forms, spacing, alignment, stroke patterns, and page organization."
+    story.append(Paragraph(_escape(method_text), _STYLES["body"]))
     story.append(Paragraph("The detailed visual observations are retained in the analysis payload and are used as the evidence base for the profile below.", _STYLES["body"]))
     story.append(Paragraph("A handwriting sample contains several layers at once: the form of individual letters, the rhythm between letters and words, the relationship between lines, and the way the page is used as a visual field. No single mark should carry the whole interpretation. The report combines multiple visible cues and keeps uncertain features qualified, so you can see both what the image can support and where your own lived experience remains the stronger source of truth.", _STYLES["body"]))
-    story.append(Paragraph("Image quality and sample sufficiency", _STYLES["category"]))
+    story.append(Paragraph("IMAGE QUALITY AND SAMPLE SUFFICIENCY", _STYLES["category"]))
     story.append(Paragraph("The quality labels on the cover describe how much of the uploaded sample was available for visual review. Where a cue was not clear, the profile uses cautious language rather than certainty.", _STYLES["body"]))
-    story.append(Paragraph("For the most useful future comparison, write a similar passage in ordinary conditions, using the same type of pen and a comfortable pace. Comparing samples over time can reveal which observations are stable and which belonged to a particular moment. This report supports that curiosity; it does not replace context, conversation, or professional guidance.", _STYLES["body"]))
 
     story.append(PageBreak())
     _page_title(story, "Profile Snapshot", "Seven dimensions, one overall quotient, and two useful anchors.")
-    bars = [[Paragraph(f"<b>{_escape(d.label)}</b>", _STYLES["body"]), Paragraph(f"{d.score}/100", _STYLES["body"])] for d in profile.dimensions]
-    story.append(Table(bars, colWidths=[_CONTENT_WIDTH * 0.75, _CONTENT_WIDTH * 0.25], style=TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f9fafb")), ("BOX", (0, 0), (-1, -1), 0.5, _LINE),
-        ("INNERGRID", (0, 0), (-1, -1), 0.3, _LINE), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 7), ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-        ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-    ])))
-    story.append(Spacer(1, 8))
-    story.append(Paragraph(f"OVERALL QUOTIENT  {profile.overall_score}/100", _STYLES["metric"]))
+    for idx, dim in enumerate(profile.dimensions):
+        palette = ["#7c3aed", "#2563eb", "#0891b2", "#059669", "#d97706", "#db2777", "#9333ea"]
+        accent = palette[idx % len(palette)]
+        story.append(Paragraph(f"<b>{_escape(dim.label)}</b> <font color='{accent}'><b>{dim.score}/100</b></font>", _STYLES["body"]))
+    story.append(Spacer(1, 6))
+    story.append(Paragraph(f"<b>Overall Quotient: {profile.overall_score}/100</b>", _STYLES["title"]))
     story.append(Paragraph(f"Strongest focus: {_escape(profile.strongest_focus)} · Growth focus: {_escape(profile.growth_focus)}", _STYLES["body"]))
-    story.append(Paragraph("DIMENSION COMPARISON", _STYLES["category"]))
-    story.append(_score_bars(profile))
+    story.append(Spacer(1, 8))
     story.append(_radar_chart(profile))
-    story.append(Paragraph("The quotient is the rounded mean of the seven dimension scores. The bars show relative emphasis in this sample; they are not grades, diagnoses, or fixed personality limits.", _STYLES["small"]))
+    story.append(Spacer(1, 8))
 
     story.append(PageBreak())
     _page_title(story, "Personality Dashboard", profile.one_line_profile)
     story.append(Paragraph(f"<b>{_escape(profile.archetype)}</b><br/>{_escape(profile.archetype_tagline)}", _STYLES["body"]))
     story.append(Paragraph("TRAIT SIGNALS", _STYLES["category"]))
-    chips = [d.label for d in profile.dimensions] + ["Persistence", "Communication", "Initiative", "Practical Thinking", "Discipline"]
-    story.append(Paragraph(" · ".join(_escape(item) for item in chips[:12]), _STYLES["body"]))
-    chip_rows = []
-    for start in range(0, min(12, len(chips)), 4):
-        row = [Paragraph(_escape(item), _STYLES["small"]) for item in chips[start:start + 4]]
-        row.extend([Paragraph("", _STYLES["small"])] * (4 - len(row)))
-        chip_rows.append(row)
-    if chip_rows:
-        story.append(Table(chip_rows, colWidths=[_CONTENT_WIDTH / 4] * 4, style=TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f3f0ff")),
-            ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#ddd6fe")),
-            ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#e9d5ff")),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-            ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-        ])))
-    story.append(Paragraph("Your profile is a conversation starter: it may describe tendencies in this sample, not the limits of who you are.", _STYLES["body"]))
-    story.append(Paragraph("Read the dashboard as a landscape rather than a leaderboard. Stronger dimensions may show where a familiar response is already available to you; the growth focus may show where a smaller, more deliberate experiment could add flexibility. People use different dimensions at different times, so the most valuable insight is often the contrast between two scores and the situation that brings that contrast out.", _STYLES["body"]))
+    chips = " ".join([f"<font color='#c4b5fd'>{_escape(d.label)}</font>" for d in profile.dimensions])
+    story.append(Paragraph(chips, _STYLES["body"]))
 
     story.append(PageBreak())
     _page_title(story, "Know Your X-Factor", "Three high-scoring signals that may be useful when you choose your next step.")
-    for d in profile.dimensions[:3]:
-        story.append(Paragraph(f"<b>{_escape(d.label)} · {d.score}/100</b>", _STYLES["category"]))
-        story.append(Paragraph(f"What your profile suggests: {_escape(d.essence)}<br/>Make it useful: {_escape(d.next_move)}", _STYLES["body"]))
+    for dim in profile.dimensions[:3]:
+        story.append(Paragraph(f"<b>{_escape(dim.label)} · {dim.score}/100</b>", _STYLES["body"]))
+        story.append(Paragraph(f"What your profile suggests: {_escape(dim.essence)}<br/>Make it useful: {_escape(dim.next_move)}", _STYLES["body"]))
+        story.append(Spacer(1, 6))
 
-    # Seven main dimension pages, ordered by score.
-    for d in profile.dimensions:
+    # Seven dimension detail pages
+    for dim in profile.dimensions:
         story.append(PageBreak())
-        _page_title(story, d.label, f"{d.score}/100 · {_escape(d.core_style)}")
-        story.append(_dimension_table(d))
-        story.append(Spacer(1, 7))
-        story.append(_dimension_context(d))
-        story.append(Paragraph("HOW WE REACHED THIS INSIGHT", _STYLES["category"]))
-        story.append(Paragraph(_escape(d.cue_note), _STYLES["small"]))
-        story.append(Paragraph("A practical reading: this dimension describes a possible pattern in how you approach situations. Context, mood, writing conditions, and deliberate writing style can all influence what is visible.", _STYLES["small"]))
-        story.append(Paragraph(" · ".join(_escape(cue) for cue in d.evidence[:4]) or "No single cue was strong enough to summarize.", _STYLES["small"]))
+        _page_title(story, dim.label, f"{dim.score}/100 · {_escape(dim.core_style)}")
+        story.append(_dimension_table(dim))
+        story.append(Spacer(1, 10))
+        story.append(_dimension_context(dim))
+        story.append(Spacer(1, 10))
+        story.append(Paragraph(f"<b>How We Reached This Insight</b><br/>{_escape(dim.cue_note)}", _STYLES["body"]))
+        story.append(Spacer(1, 6))
+        evidence_text = " · ".join(_escape(e) for e in (dim.evidence or [])[:4]) or "No single cue was strong enough to summarize."
+        story.append(Paragraph(evidence_text, _STYLES["body"]))
 
     story.append(PageBreak())
     _page_title(story, "30-Day Growth Plan", "Small experiments create better information than fixed labels.")
-    for week, text_value in [
+    growth_weeks = [
         ("Week 1 · Clarity", "Name one pattern you notice and one situation where it helps."),
         ("Week 2 · Expression", "Practice communicating one need, boundary, or idea more directly."),
         ("Week 3 · Momentum", "Choose one mindful action from your lowest-scoring dimension and repeat it three times."),
         ("Week 4 · Review", "Write what changed, what did not, and what you want to keep testing."),
-    ]:
-        story.append(Paragraph(f"<b>{week}</b><br/>{text_value}", _STYLES["body"]))
-        story.append(Spacer(1, 7))
+    ]
+    for week, text in growth_weeks:
+        story.append(Paragraph(f"<b>{week}</b><br/>{_escape(text)}", _STYLES["body"]))
+        story.append(Spacer(1, 6))
 
     story.append(PageBreak())
     _page_title(story, "Graphology Story", "A narrative summary of the profile, written as a possibility rather than a verdict.")
-    story.append(Paragraph(profile.one_line_profile, _STYLES["body"]))
+    story.append(Paragraph(_escape(profile.one_line_profile), _STYLES["body"]))
     story.append(Paragraph("The strongest patterns may show where your current habits create ease. The lower patterns are not weaknesses; they may simply point to places where a different practice could help.", _STYLES["body"]))
     story.append(Paragraph("The useful question is not whether every sentence is true. It is whether one sentence gives you a better choice in real life.", _STYLES["body"]))
     story.append(Paragraph("Across the report, the most reliable thread is the invitation to compare the language with your own experience. Keep the observations that create clarity, and treat the rest as prompts for further reflection.", _STYLES["body"]))
@@ -401,69 +365,114 @@ def _append_profile_pages(story, profile, summary, name: str):
     story.append(Paragraph("About Inksight", _STYLES["category"]))
     story.append(Paragraph("Inksight turns visible handwriting cues into a structured reflection experience. It is designed to support curiosity, not replace professional advice or lived experience.", _STYLES["body"]))
 
-    # Part B: personal insight layer.
+    # Part B: Personal Insight Appendix
     story.append(PageBreak())
     _page_title(story, "Your Personal Insight Layer", "Score + interpretation + evidence + action")
     story.append(Paragraph(_DISCLAIMER, _STYLES["body"]))
 
     story.append(PageBreak())
     _page_title(story, "Top 5 Strengths", "Ranked signals to practice, not labels to perform.")
-    strength_names = ["Persistence", "Communication", "Initiative", "Practical Thinking", "Discipline"]
-    for index, (strength_name, d) in enumerate(zip(strength_names, profile.dimensions[:5]), 1):
-        story.append(Paragraph(f"<b>{index}. {_escape(strength_name)} · {d.score}/100</b><br/>{_escape(d.strength)}<br/><font color='#6b7280'>Potential blind spot: {_escape(d.blind_spot)}<br/>Cue: {_escape((d.evidence or ['Not enough evidence'])[0])}</font>", _STYLES["body"]))
+    for idx, dim in enumerate(profile.dimensions[:5]):
+        strength_names = ["Persistence", "Communication", "Initiative", "Practical Thinking", "Discipline"]
+        cue = (dim.evidence or ["Not enough evidence"])[0]
+        story.append(Paragraph(f"<b>{idx + 1}. {strength_names[idx]} · {dim.score}/100</b><br/>{_escape(dim.strength)}<br/><font color='#6b7280'>Potential blind spot: {_escape(dim.blind_spot)}<br/>Cue: {_escape(cue)}</font>", _STYLES["body"]))
         story.append(Spacer(1, 6))
 
     story.append(PageBreak())
     _page_title(story, "You May Be Someone Who…", "Seven readable statements to test against your lived experience.")
-    for d in profile.dimensions:
-        story.append(Paragraph(f"• You may be someone who {_escape(d.essence[0].lower() + d.essence[1:] if d.essence else 'is still discovering what fits')}.", _STYLES["body"]))
+    for dim in profile.dimensions:
+        essence = _escape(dim.essence)
+        phrase = essence[0].lower() + essence[1:] if essence else "is still discovering what fits"
+        story.append(Paragraph(f"• You may be someone who {phrase}.", _STYLES["body"]))
+        story.append(Spacer(1, 4))
     story.append(Paragraph("A USEFUL TEST", _STYLES["category"]))
     story.append(Paragraph("Keep the statement that helps you notice a choice. Set aside the statement that does not match your lived experience.", _STYLES["body"]))
 
     story.append(PageBreak())
     _page_title(story, "Personalised 30-Day Plan", "Built from the three lowest-scoring dimensions, with low scores treated as invitations rather than flaws.")
-    for index, d in enumerate(sorted(profile.dimensions, key=lambda item: item.score)[:4], 1):
-        story.append(Paragraph(f"<b>Focus {index}: {_escape(d.label)}</b><br/>{_escape(d.next_move)}<br/><font color='#6b7280'>Why: {_escape(d.growth_shift)}</font>", _STYLES["body"]))
+    for idx, dim in enumerate(sorted(profile.dimensions, key=lambda d: d.score)[:4], 1):
+        story.append(Paragraph(f"<b>Focus {idx}: {_escape(dim.label)}</b><br/>{_escape(dim.next_move)}<br/><font color='#6b7280'>Why: {_escape(dim.growth_shift)}</font>", _STYLES["body"]))
         story.append(Spacer(1, 6))
     story.append(Paragraph("DAY 30 REVIEW", _STYLES["category"]))
     story.append(Paragraph("What became easier? What still needs a smaller experiment? What will you carry into the next month?", _STYLES["body"]))
     story.append(Paragraph("30-DAY PRINCIPLE: consistent and small is more informative than intense and temporary.", _STYLES["body"]))
 
-    story.append(PageBreak())
-    _page_title(story, "Method + Confidence", "What was observed, how it was interpreted, and where the limits are.")
-    story.append(Paragraph(summary.method_confidence.method, _STYLES["body"]))
-    story.append(Paragraph(f"Confidence level: {summary.method_confidence.confidence}", _STYLES["body"]))
-    for limitation in summary.method_confidence.limitations:
-        story.append(Paragraph(f"• {_escape(limitation)}", _STYLES["body"]))
-    story.append(Paragraph(_DISCLAIMER, _STYLES["body"]))
+    if summary and summary.method_confidence:
+        story.append(PageBreak())
+        _page_title(story, "Method + Confidence", "What was observed, how it was interpreted, and where the limits are.")
+        story.append(Paragraph(_escape(summary.method_confidence.method), _STYLES["body"]))
+        story.append(Paragraph(f"Confidence level: {_escape(summary.method_confidence.confidence)}", _STYLES["body"]))
+        for lim in summary.method_confidence.limitations:
+            story.append(Paragraph(f"• {_escape(lim)}", _STYLES["body"]))
+        story.append(Paragraph(_DISCLAIMER, _STYLES["body"]))
 
 
-def _write_share_card(profile, name: str) -> None:
-    """Write the requested 1080x1350 branded share card beside generated output."""
-    try:
-        from PIL import Image as PILImage, ImageDraw, ImageFont
-
-        output_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "output")
-        os.makedirs(output_dir, exist_ok=True)
-        canvas = PILImage.new("RGB", (1080, 1350), "#0b0814")
-        draw = ImageDraw.Draw(canvas)
-        font = ImageFont.load_default()
-        draw.rectangle((42, 42, 1038, 1308), outline="#7c3aed", width=4)
-        draw.text((88, 110), "INKSIGHT", fill="#c4b5fd", font=font)
-        draw.text((88, 205), name or "Your handwriting profile", fill="#f3f0ff", font=font)
-        draw.text((88, 305), profile.archetype, fill="#a78bfa", font=font)
-        draw.text((88, 390), profile.archetype_tagline, fill="#d1d5db", font=font)
-        y = 560
-        for dimension in profile.dimensions[:3]:
-            draw.text((100, y), f"{dimension.label}  {dimension.score}/100", fill="#f3f0ff", font=font)
-            draw.rectangle((100, y + 48, 980, y + 64), fill="#24133f")
-            draw.rectangle((100, y + 48, 100 + (880 * dimension.score // 100), y + 64), fill="#8b5cf6")
-            y += 150
-        draw.text((88, 1120), "See your patterns. Understand your tendencies.", fill="#c4b5fd", font=font)
-        draw.text((88, 1170), "Choose your next move.", fill="#c4b5fd", font=font)
-        canvas.save(os.path.join(output_dir, "share_card.png"))
-    except Exception:
-        return
+_STYLES = {
+    "title": ParagraphStyle(
+        "ReportTitle", parent=_BASE["Title"], fontName="Helvetica-Bold",
+        fontSize=26, leading=32, textColor=_INK, alignment=0, spaceAfter=9,
+    ),
+    "subtitle": ParagraphStyle(
+        "ReportSubtitle", parent=_BASE["BodyText"], fontSize=12,
+        leading=18, textColor=_MUTED, spaceAfter=14,
+    ),
+    "category": ParagraphStyle(
+        "CategoryTitle", parent=_BASE["Heading2"], fontName="Helvetica-Bold",
+        fontSize=14, leading=18, textColor=_PURPLE, spaceBefore=16, spaceAfter=9,
+    ),
+    "body": ParagraphStyle(
+        "ReportBody", parent=_BASE["BodyText"], fontSize=11.2,
+        leading=17, textColor=_INK,
+    ),
+    "small": ParagraphStyle(
+        "ReportSmall", parent=_BASE["BodyText"], fontSize=9.5,
+        leading=13, textColor=_MUTED,
+    ),
+    "footer": ParagraphStyle(
+        "ReportFooter", parent=_BASE["BodyText"], fontSize=8,
+        leading=10, textColor=_MUTED, alignment=TA_CENTER,
+    ),
+    "metric": ParagraphStyle(
+        "ReportMetric", parent=_BASE["BodyText"], fontName="Helvetica-Bold",
+        fontSize=27, leading=30, textColor=_PURPLE, alignment=TA_CENTER,
+    ),
+    "metric_label": ParagraphStyle(
+        "ReportMetricLabel", parent=_BASE["BodyText"], fontName="Helvetica-Bold",
+        fontSize=9, leading=12, textColor=_INK, alignment=TA_CENTER,
+    ),
+    "cover_brand": ParagraphStyle(
+        "CoverBrand", parent=_BASE["BodyText"], fontName="Helvetica-Bold",
+        fontSize=12, leading=14, textColor=colors.HexColor("#9fe4f4"), alignment=TA_CENTER,
+    ),
+    "cover_title": ParagraphStyle(
+        "CoverTitle", parent=_BASE["Title"], fontName="Helvetica-Bold",
+        fontSize=22, leading=25, textColor=colors.white, alignment=TA_CENTER,
+    ),
+    "cover_body": ParagraphStyle(
+        "CoverBody", parent=_BASE["BodyText"], fontSize=9.5,
+        leading=13, textColor=colors.white, alignment=TA_CENTER,
+    ),
+    "cover_prepared": ParagraphStyle(
+        "CoverPrepared", parent=_BASE["BodyText"], fontName="Helvetica-Bold",
+        fontSize=12, leading=15, textColor=colors.white, alignment=TA_CENTER,
+    ),
+    "cover_name": ParagraphStyle(
+        "CoverName", parent=_BASE["BodyText"], fontSize=12,
+        leading=15, textColor=colors.white, alignment=TA_CENTER,
+    ),
+    "cover_footer": ParagraphStyle(
+        "CoverFooter", parent=_BASE["BodyText"], fontSize=7,
+        leading=9, textColor=colors.HexColor("#7890b5"), alignment=TA_LEFT,
+    ),
+    "banner_title": ParagraphStyle(
+        "BannerTitle", parent=_BASE["Title"], fontName="Helvetica-Bold",
+        fontSize=20, leading=25, textColor=colors.white, spaceAfter=3,
+    ),
+    "banner_subtitle": ParagraphStyle(
+        "BannerSubtitle", parent=_BASE["BodyText"], fontSize=10.5,
+        leading=14, textColor=colors.HexColor("#ede9fe"),
+    ),
+}
 
 
 def build_report_pdf(
@@ -472,17 +481,21 @@ def build_report_pdf(
     image_b64: str | None = None,
 ) -> bytes:
     """Build a paginated PDF containing the API observations and summary."""
+    header_height = _calculate_header_height()
+    top_margin = header_height + 2 * mm
+    
     buffer = io.BytesIO()
     document = SimpleDocTemplate(
         buffer,
         pagesize=A4,
         leftMargin=_MARGIN,
         rightMargin=_MARGIN,
-        topMargin=17 * mm,
+        topMargin=top_margin,
         bottomMargin=19 * mm,
         title="Handwriting Observation Report",
         author="Graphology AI",
     )
+    
     cover = Table([
         [Paragraph("INKSIGHT", _STYLES["cover_brand"])],
         [Paragraph("PDA GRAPHOLOGY<br/>ANALYSIS REPORT", _STYLES["cover_title"])],
@@ -499,6 +512,7 @@ def build_report_pdf(
         ("TOPPADDING", (0, 0), (-1, -1), 0),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
     ]))
+    
     image = _sample_image(image_b64)
     story = [
         Spacer(1, 27 * mm), cover, Spacer(1, 11 * mm),
@@ -559,166 +573,47 @@ def build_report_pdf(
         metric_table = Table([
             [
                 Paragraph("70", _STYLES["metric"]),
-                Paragraph(str(assessable_count), _STYLES["metric"]),
-                Paragraph(_escape(summary.method_confidence.confidence), _STYLES["metric"]),
+                Paragraph("Features reviewed", _STYLES["metric_label"]),
             ],
             [
-                Paragraph("FEATURES REVIEWED", _STYLES["metric_label"]),
-                Paragraph("VISUALLY ASSESSABLE", _STYLES["metric_label"]),
-                Paragraph("OVERALL COVERAGE", _STYLES["metric_label"]),
+                Paragraph(str(assessable_count), _STYLES["metric"]),
+                Paragraph("Visually assessable", _STYLES["metric_label"]),
             ],
-        ], colWidths=[_CONTENT_WIDTH / 3] * 3)
+            [
+                Paragraph(summary.method_confidence.confidence.title(), _STYLES["metric"]),
+                Paragraph("Overall coverage", _STYLES["metric_label"]),
+            ],
+        ], colWidths=[_CONTENT_WIDTH * 0.2, _CONTENT_WIDTH * 0.8])
         metric_table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f3f0ff")),
-            ("BOX", (0, 0), (-1, -1), 0.8, _PURPLE),
-            ("INNERGRID", (0, 0), (-1, -1), 0.3, _LINE),
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#6d28d9")),
+            ("TEXTCOLOR", (0, 0), (-1, -1), colors.white),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, 0), 8),
-            ("BOTTOMPADDING", (0, 0), (-1, 0), 2),
-            ("TOPPADDING", (0, 1), (-1, 1), 2),
-            ("BOTTOMPADDING", (0, 1), (-1, 1), 8),
+            ("LEFTPADDING", (0, 0), (-1, -1), 12),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+            ("TOPPADDING", (0, 0), (-1, -1), 8),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
         ]))
         story.append(metric_table)
-        story.append(Paragraph("TOP 5 HIGHEST-CONFIDENCE STRENGTHS", _STYLES["category"]))
-        strength_rows = []
-        for index, item in enumerate(highest_strengths, 1):
-            strength_rows.append([
-                Paragraph(f"<b>{index}</b>", _STYLES["metric_label"]),
-                Paragraph(
-                    f"<b>{_escape(item.title)}</b> · {_escape(item.description)}<br/>"
-                    f"<font color='#6b7280'>Why we see it: {_escape(item.evidence[0])}</font>",
-                    _STYLES["small"],
-                ),
-            ])
-        if strength_rows:
-            strength_table = Table(strength_rows, colWidths=[_CONTENT_WIDTH * 0.08, _CONTENT_WIDTH * 0.92])
-            strength_table.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#faf9ff")),
-                ("BOX", (0, 0), (-1, -1), 0.5, _LINE),
-                ("INNERGRID", (0, 0), (-1, -1), 0.3, _LINE),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                ("TOPPADDING", (0, 0), (-1, -1), 5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-            ]))
-            story.append(strength_table)
+        story.append(Spacer(1, 12))
+
+        if highest_strengths:
+            story.append(Paragraph("TOP 5 HIGHEST-CONFIDENCE STRENGTHS", _STYLES["category"]))
+            for idx, item in enumerate(highest_strengths, 1):
+                story.append(Paragraph(
+                    f"<b>{idx}. {_escape(item.title)}</b> · {_escape(item.description)}"
+                    + (f"<br/><font color='#6b7280'>Why: {_escape(item.evidence[0])}</font>" if item.evidence else ""),
+                    _STYLES["body"],
+                ))
+                story.append(Spacer(1, 4))
+
         story.append(Paragraph(
-            "This one-page overview is a concise starting point. The following pages explain the evidence, limitations, actions, and all 70 visual observations in detail.",
-            _STYLES["small"],
-        ))
-        """
-        story.append(Paragraph("INTERPRETATION DETAILS", _STYLES["category"]))
-        story.append(Paragraph("POTENTIAL BLIND SPOTS", _STYLES["category"]))
-        for item in summary.potential_blind_spots:
-            story.append(Paragraph(
-                f"<b>{_escape(item.title)}</b> ({_escape(item.confidence)} confidence)<br/>"
-                f"{_escape(item.description)}<br/>"
-                f"<font color='#6b7280'><b>Why we see it:</b> {_escape(item.evidence[0])}. "
-                f"{_escape(item.evidence[1])}</font>",
-                _STYLES["body"],
-            ))
-            story.append(Spacer(1, 4))
-        story.append(Paragraph("YOU MAY BE SOMEONE WHO", _STYLES["category"]))
-        for statement in summary.you_may_be_someone_who:
-            story.append(Paragraph(f"• {_escape(statement)}", _STYLES["body"]))
-        story.append(Paragraph("METHOD + CONFIDENCE", _STYLES["category"]))
-        method = summary.method_confidence
-        story.append(Paragraph(
-            f"<b>{_escape(method.confidence)}</b><br/>{_escape(method.method)}<br/>"
-            + "<br/>".join(f"• {_escape(item)}" for item in method.limitations),
+            "This one-page overview is a concise starting point. The following pages explain the evidence, "
+            "limitations, actions, and all 70 visual observations in detail.",
             _STYLES["body"],
         ))
-        story.append(Paragraph("PERSONALISED 30-DAY PLAN", _STYLES["category"]))
-        for index, item in enumerate(summary.personalized_30_day_plan, 1):
-            story.append(Paragraph(
-                f"<b>{index}. {_escape(item.title)} · {_escape(item.timeframe)}</b><br/>"
-                f"{_escape(item.action)}<br/><font color='#6b7280'>Why: {_escape(item.reason)}</font>",
-                _STYLES["body"],
-            ))
-            story.append(Spacer(1, 4))
-        card = summary.shareable_result_card
-        if card:
-            story.append(Paragraph("SHAREABLE RESULT CARD", _STYLES["category"]))
-            card_rows = [[
-                Paragraph(f"<b>{_escape(card.headline)}</b><br/>{_escape(card.supporting_line)}", _STYLES["body"]),
-                Paragraph("<b>Highlights</b><br/>" + "<br/>".join(f"• {_escape(item)}" for item in card.highlights), _STYLES["body"]),
-            ], [
-                Paragraph(f"<b>Next step</b><br/>{_escape(card.call_to_action)}", _STYLES["body"]),
-                Paragraph("Reflective use only · Not a diagnosis or validated personality assessment.", _STYLES["small"]),
-            ]]
-            card_table = Table(card_rows, colWidths=[_CONTENT_WIDTH * 0.55, _CONTENT_WIDTH * 0.45])
-            card_table.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f3f0ff")),
-                ("BOX", (0, 0), (-1, -1), 0.7, _PURPLE),
-                ("INNERGRID", (0, 0), (-1, -1), 0.3, _LINE),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 7),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-                ("TOPPADDING", (0, 0), (-1, -1), 7),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-            ]))
-            story.append(card_table)
-        """
 
-    if report.profile_snapshot and summary:
+    if report.profile_snapshot:
         _append_profile_pages(story, report.profile_snapshot, summary, name)
-
-    """
-    observations_by_category = {}
-    for observation in report.observations:
-        if observation.category == "letter_size_and_proportion":
-            continue
-        observations_by_category.setdefault(observation.category, []).append(observation)
-
-    story.append(Paragraph("DETAILED VISUAL OBSERVATIONS", _STYLES["category"]))
-    story.append(Paragraph(
-        "This detailed section presents the selected handwriting categories with visible evidence, assessability, and confidence for review.",
-        _STYLES["small"],
-    ))
-    for category, category_observations in observations_by_category.items():
-        story.append(Paragraph(_escape(CATEGORY_NAMES[category]), _STYLES["category"]))
-        rows = [[
-            Paragraph("<b>Feature and observation</b>", _STYLES["body"]),
-            Paragraph("<b>Evidence and confidence</b>", _STYLES["body"]),
-        ]]
-        for observation in category_observations:
-            supporting_letters = ", ".join(observation.evidence.supporting_letters)
-            evidence_text = _escape(observation.evidence.description)
-            if supporting_letters:
-                evidence_text += f"<br/><font color='#6b7280'>Letters: {_escape(supporting_letters)}</font>"
-            evidence_text += (
-                f"<br/><font color='#6b7280'>Confidence: {_escape(observation.confidence)}"
-                f" · {_escape(observation.assessability.replace('_', ' '))}</font>"
-            )
-            rows.append([
-                Paragraph(
-                    f"<b>{_escape(observation.feature_name)}</b><br/>"
-                    f"{_escape(observation.observed_value)}",
-                    _STYLES["body"],
-                ),
-                Paragraph(evidence_text, _STYLES["small"]),
-            ])
-
-        table = Table(
-            rows,
-            colWidths=[_CONTENT_WIDTH * 0.34, _CONTENT_WIDTH * 0.66],
-            repeatRows=1,
-            splitByRow=1,
-        )
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f3f0ff")),
-            ("BACKGROUND", (0, 1), (-1, -1), colors.white),
-            ("BOX", (0, 0), (-1, -1), 0.5, _LINE),
-            ("INNERGRID", (0, 0), (-1, -1), 0.3, _LINE),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 6),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-        ]))
-        story.append(KeepTogether([table]))
-    """
 
     story.extend([
         Spacer(1, 10),
@@ -730,5 +625,57 @@ def build_report_pdf(
     ])
     if report.profile_snapshot:
         _write_share_card(report.profile_snapshot, name)
+    _strip_trailing_spacers(story)
     document.build(story, onFirstPage=_footer, onLaterPages=_footer)
     return buffer.getvalue()
+
+
+def _strip_trailing_spacers(story):
+    """Drop Spacer flowables that sit right before a PageBreak (or at the end).
+
+    A trailing spacer on an already-full page can spill onto a fresh page and,
+    when followed by a PageBreak, leave that page completely blank.
+    """
+    cleaned = []
+    pending_spacer = None
+    for flowable in story:
+        if isinstance(flowable, Spacer):
+            pending_spacer = flowable
+            continue
+        if isinstance(flowable, PageBreak):
+            pending_spacer = None
+            cleaned.append(flowable)
+            continue
+        if pending_spacer is not None:
+            cleaned.append(pending_spacer)
+            pending_spacer = None
+        cleaned.append(flowable)
+    story[:] = cleaned
+
+
+def _write_share_card(profile, name: str) -> None:
+    """Write the requested 1080x1350 branded share card beside generated output."""
+    try:
+        from PIL import Image as PILImage, ImageDraw, ImageFont
+
+        output_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "output")
+        os.makedirs(output_dir, exist_ok=True)
+        canvas = PILImage.new("RGB", (1080, 1350), "#0b0814")
+        draw = ImageDraw.Draw(canvas)
+        font = ImageFont.load_default()
+        draw.rectangle((42, 42, 1038, 1308), outline="#7c3aed", width=4)
+        draw.text((88, 110), "INKSIGHT", fill="#c4b5fd", font=font)
+        draw.text((88, 205), name or "Your handwriting profile", fill="#f3f0ff", font=font)
+        draw.text((88, 305), profile.archetype, fill="#a78bfa", font=font)
+        draw.text((88, 390), profile.archetype_tagline, fill="#d1d5db", font=font)
+        y = 560
+        for dimension in profile.dimensions[:3]:
+            draw.text((100, y), f"{dimension.label}  {dimension.score}/100", fill="#f3f0ff", font=font)
+            draw.rectangle((100, y + 48, 980, y + 64), fill="#24133f")
+            draw.rectangle((100, y + 48, 100 + (880 * dimension.score // 100), y + 64), fill="#8b5cf6")
+            y += 150
+        draw.text((88, 1120), "See your patterns. Understand your tendencies.", fill="#c4b5fd", font=font)
+        draw.text((88, 1170), "Choose your next move.", fill="#c4b5fd", font=font)
+        canvas.save(os.path.join(output_dir, "share_card.png"))
+    except Exception:
+        return

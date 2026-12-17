@@ -1,28 +1,15 @@
-# Environment and credentials
-.env
+﻿.env
 .env.*
-!.env.example
-
-# Python
+**/.env
+**/.env.*
+node_modules/
 venv/
 .venv/
 __pycache__/
-*.py[cod]
-
-# Local databases and generated files
-*.db
-*.sqlite3
-
-# JavaScript
-node_modules/
+*.pyc
+.next/
 dist/
-dist-ssr/
-*.local
-
-# Logs and editor settings
-logs/
-*.log
-.idea/
-.vscode/*
-!.vscode/extensions.json
-.DS_Store
+build/
+coverage/
+output/
+backend/test_*.pdf

@@ -684,7 +684,57 @@ def extract_handwriting_observations(image_bytes: bytes) -> HandwritingObservati
             reraise=True,
         )
         def _call_gemini():
-            return get_gemini_client().models.generate_content(**request)
+            from config import VISION_MODEL, VISION_FALLBACK_MODELS, OPENAI_API_KEY, OPENAI_VISION_MODEL
+
+            # Try OpenAI first (primary)
+            if OPENAI_API_KEY:
+                try:
+                    from openai import OpenAI
+                    openai_client = OpenAI(api_key=OPENAI_API_KEY)
+                    import base64 as b64mod
+                    mime = _image_mime_type(image_bytes)
+                    img_b64 = b64mod.b64encode(image_bytes).decode()
+                    openai_response = openai_client.chat.completions.create(
+                        model=OPENAI_VISION_MODEL,
+                        messages=[{
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": _VISION_PROMPT},
+                                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{img_b64}"}},
+                            ],
+                        }],
+                        max_tokens=16000,
+                        temperature=0,
+                        response_format={"type": "json_object"},
+                    )
+                    class _OpenAIResponseWrapper:
+                        def __init__(self, text):
+                            self.text = text
+                    return _OpenAIResponseWrapper(openai_response.choices[0].message.content)
+                except Exception as e:
+                    error_str = str(e).lower()
+                    if "429" in error_str or "503" in error_str or "rate" in error_str or "quota" in error_str:
+                        logger.warning(f"OpenAI primary failed ({e}), falling back to Gemini...")
+                    else:
+                        logger.warning(f"OpenAI primary failed ({e}), falling back to Gemini...")
+
+            # Fall back to Gemini models
+            models_to_try = [VISION_MODEL] + VISION_FALLBACK_MODELS
+            last_error = None
+            for model_name in models_to_try:
+                try:
+                    request["model"] = model_name
+                    return get_gemini_client().models.generate_content(**request)
+                except Exception as e:
+                    last_error = e
+                    error_str = str(e).lower()
+                    if "429" in error_str or "503" in error_str or "resource_exhausted" in error_str or "unavailable" in error_str:
+                        logger.warning(f"Model {model_name} failed ({e}), trying next fallback...")
+                        continue
+                    else:
+                        raise
+
+            raise last_error
 
         response = _call_gemini()
     except RuntimeError as exc:

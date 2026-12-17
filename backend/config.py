@@ -14,8 +14,18 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
 
 # Model constants — update these to swap models project-wide
-VISION_MODEL = "gemini-3.8-flash"   # Model used for image/vision tasks
-TEXT_MODEL   = "gemini-3.8-flash"   # Model used for text-only tasks
+VISION_MODEL = "gemini-3.6-flash"   # Fallback vision model (primary is OpenAI)
+TEXT_MODEL   = "gemini-3.6-flash"   # Text-only tasks
+
+# Primary vision model: OpenAI GPT-4o-mini (requires OPENAI_API_KEY in .env)
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+OPENAI_VISION_MODEL = "gpt-4o-mini"  # Primary vision model
+
+# Fallback vision models (tried if OpenAI fails)
+VISION_FALLBACK_MODELS = [
+    "gemini-3.5-flash",
+    "gemini-3.5-flash-lite",
+]
 
 
 # Client initialisation

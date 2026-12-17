@@ -253,6 +253,21 @@ const ReportCard = ({ report, sampleUrl = null, name = "" }) => {
 
       {error && <p className="m-4 text-xs" style={{ color: "#f87171" }}>{error}</p>}
 
+      {/* Header banner image - full content, full width, slightly compressed height */}
+      <div className="w-full mb-6 px-4 sm:px-7">
+        <img
+          src="/assets/header.jpeg"
+          alt="Graphology Analysis Report Header"
+          className="w-full rounded-xl"
+          style={{
+            aspectRatio: "2480 / 700",
+            objectFit: "fill",
+            border: "1px solid rgba(255,255,255,0.08)",
+            background: "rgba(255,255,255,0.02)",
+          }}
+        />
+      </div>
+
       <div className="flex flex-col gap-7 p-4 sm:p-7">
         <p className="text-xs" style={{ color: "#6b7280" }}>
           Inksight · Your handwriting, interpreted as a mirror for reflection.

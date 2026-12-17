@@ -98,7 +98,16 @@ class Appointment(MySQLBase):
 # ---------------------------------------------------------------------------
 
 SqliteBase.metadata.create_all(bind=sqlite_engine)
-MySQLBase.metadata.create_all(bind=mysql_engine)
+
+# MySQL tables - only create if connection works (appointments feature)
+_mysql_tables_created = False
+try:
+    MySQLBase.metadata.create_all(bind=mysql_engine)
+    _mysql_tables_created = True
+    logger.info("MySQL tables initialized.")
+except Exception as e:
+    logger.warning(f"MySQL connection failed (appointments feature unavailable): {e}")
+    # MySQL will be unavailable but SQLite (users/analyses) will work
 
 # ---------------------------------------------------------------------------
 # Lightweight migration — add report_json to pre-existing analyses tables.
@@ -129,6 +138,8 @@ def get_db():
 
 def get_mysql_db():
     """MySQL session — for appointments."""
+    if not _mysql_tables_created:
+        raise RuntimeError("MySQL not configured - appointments feature unavailable")
     db = MySQLSession()
     try:
         yield db
