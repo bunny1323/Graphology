@@ -39,7 +39,8 @@ from config import close_gemini_client
 # --- Auth & Database imports ---
 from auth.router import router as auth_router
 from auth.dependencies import get_current_user
-from database import SqliteBase, sqlite_engine, get_db, User, Analysis
+from sqlalchemy import inspect, text
+from database import Base, engine, get_db, User, Analysis
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -59,7 +60,15 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    SqliteBase.metadata.create_all(bind=sqlite_engine)
+    Base.metadata.create_all(bind=engine)
+    inspector = inspect(engine)
+    table_names = inspector.get_table_names()
+    if "analyses" in table_names and "report_json" not in [
+        column["name"] for column in inspector.get_columns("analyses")
+    ]:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE analyses ADD COLUMN report_json TEXT"))
+        logger.info("Added report_json column to analyses table.")
     logger.info("Database tables initialised.")
 
     print()
@@ -95,14 +104,17 @@ app = FastAPI(
 # ---------------------------------------------------------------------------
 # CORS middleware
 # ---------------------------------------------------------------------------
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173",
+    ).split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "https://graphology-5f7b.onrender.com",
-        "https://graphology-846t.onrender.com",
-        
-    ],
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

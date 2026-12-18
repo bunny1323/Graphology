@@ -15,7 +15,9 @@ export const setToken = (token) => {
 
 export const getToken = () => _token || localStorage.getItem("auth_token");
 
-export const API_URL = import.meta.env.VITE_API_URL || "https://graphology-846t.onrender.com";
+export const API_URL =
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV ? "http://localhost:8000" : "");
 
 const client = axios.create({
   baseURL: API_URL,

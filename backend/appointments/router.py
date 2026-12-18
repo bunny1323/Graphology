@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from appointments.schemas import AppointmentCreate, AppointmentRead
-from database import get_mysql_db, Appointment
+from database import get_db, Appointment
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +18,7 @@ router = APIRouter(prefix="/appointments", tags=["appointments"])
 )
 def create_appointment(
     payload: AppointmentCreate,
-    db: Session = Depends(get_mysql_db),
+    db: Session = Depends(get_db),
 ):
     appointment = Appointment(
         name=payload.name,

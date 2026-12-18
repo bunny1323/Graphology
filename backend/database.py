@@ -1,6 +1,7 @@
 import os
 import logging
 from datetime import datetime
+from urllib.parse import quote_plus
 
 from dotenv import load_dotenv
 from sqlalchemy import (
@@ -12,44 +13,37 @@ from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 load_dotenv()
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# MySQL connection (appointments) + SQLite connection (users/analyses)
-# ---------------------------------------------------------------------------
+DATABASE_URL = os.getenv("DATABASE_URL")
+if DATABASE_URL:
+    if DATABASE_URL.startswith("mysql://"):
+        DATABASE_URL = DATABASE_URL.replace("mysql://", "mysql+pymysql://", 1)
+elif all(os.getenv(name) for name in ("MYSQL_HOST", "MYSQL_USER", "MYSQL_PASSWORD", "MYSQL_DATABASE")):
+    mysql_host = os.getenv("MYSQL_HOST")
+    mysql_port = os.getenv("MYSQL_PORT", "3306")
+    mysql_user = quote_plus(os.getenv("MYSQL_USER"))
+    mysql_password = quote_plus(os.getenv("MYSQL_PASSWORD"))
+    mysql_database = quote_plus(os.getenv("MYSQL_DATABASE"))
+    DATABASE_URL = (
+        f"mysql+pymysql://{mysql_user}:{mysql_password}"
+        f"@{mysql_host}:{mysql_port}/{mysql_database}"
+    )
+else:
+    raise RuntimeError(
+        "Database is not configured. Set DATABASE_URL or "
+        "MYSQL_HOST, MYSQL_PORT, MYSQL_USER, MYSQL_PASSWORD, and MYSQL_DATABASE."
+    )
 
-# SQLite — existing users and analyses
-SQLITE_URL = "sqlite:///./graphology.db"
-sqlite_engine = create_engine(
-    SQLITE_URL, connect_args={"check_same_thread": False}
+engine = create_engine(
+    DATABASE_URL,
+    pool_pre_ping=True,
+    pool_recycle=280,
 )
-SqliteSession = sessionmaker(bind=sqlite_engine, autoflush=False, autocommit=False)
+SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
-# MySQL — appointments
-MYSQL_HOST     = os.getenv("MYSQL_HOST")
-MYSQL_PORT     = os.getenv("MYSQL_PORT")
-MYSQL_USER     = os.getenv("MYSQL_USER")
-MYSQL_PASSWORD = os.getenv("MYSQL_PASSWORD")
-MYSQL_DATABASE = os.getenv("MYSQL_DATABASE")
+Base = declarative_base()
 
-MYSQL_URL = (
-    f"mysql+pymysql://{MYSQL_USER}:{MYSQL_PASSWORD}"
-    f"@{MYSQL_HOST}:{MYSQL_PORT}/{MYSQL_DATABASE}"
-)
 
-mysql_engine = create_engine(MYSQL_URL, pool_pre_ping=True)
-MySQLSession = sessionmaker(bind=mysql_engine, autoflush=False, autocommit=False)
-
-# ---------------------------------------------------------------------------
-# Bases
-# ---------------------------------------------------------------------------
-
-SqliteBase = declarative_base()
-MySQLBase  = declarative_base()
-
-# ---------------------------------------------------------------------------
-# SQLite models — User, Analysis (unchanged)
-# ---------------------------------------------------------------------------
-
-class User(SqliteBase):
+class User(Base):
     __tablename__ = "users"
 
     id          = Column(Integer, primary_key=True, index=True)
@@ -63,7 +57,7 @@ class User(SqliteBase):
     analyses = relationship("Analysis", back_populates="user")
 
 
-class Analysis(SqliteBase):
+class Analysis(Base):
     __tablename__ = "analyses"
 
     id                = Column(Integer, primary_key=True, index=True)
@@ -80,7 +74,7 @@ class Analysis(SqliteBase):
 # MySQL model — Appointment
 # ---------------------------------------------------------------------------
 
-class Appointment(MySQLBase):
+class Appointment(Base):
     __tablename__ = "appointments"
 
     id                 = Column(Integer, primary_key=True, index=True)
@@ -97,50 +91,9 @@ class Appointment(MySQLBase):
 # Create tables
 # ---------------------------------------------------------------------------
 
-SqliteBase.metadata.create_all(bind=sqlite_engine)
-
-# MySQL tables - only create if connection works (appointments feature)
-_mysql_tables_created = False
-try:
-    MySQLBase.metadata.create_all(bind=mysql_engine)
-    _mysql_tables_created = True
-    logger.info("MySQL tables initialized.")
-except Exception as e:
-    logger.warning(f"MySQL connection failed (appointments feature unavailable): {e}")
-    # MySQL will be unavailable but SQLite (users/analyses) will work
-
-# ---------------------------------------------------------------------------
-# Lightweight migration — add report_json to pre-existing analyses tables.
-# create_all() only creates missing tables, it never alters existing ones,
-# so a DB created before this column existed needs it added explicitly.
-# ---------------------------------------------------------------------------
-
-try:
-    with sqlite_engine.begin() as conn:
-        conn.execute(text("ALTER TABLE analyses ADD COLUMN report_json TEXT"))
-    logger.info("Added report_json column to analyses table.")
-except Exception:
-    # Column already exists (or table is brand new and already has it) — fine.
-    pass
-
-# ---------------------------------------------------------------------------
-# Session dependencies
-# ---------------------------------------------------------------------------
-
 def get_db():
-    """SQLite session — for users and analyses."""
-    db = SqliteSession()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-def get_mysql_db():
-    """MySQL session — for appointments."""
-    if not _mysql_tables_created:
-        raise RuntimeError("MySQL not configured - appointments feature unavailable")
-    db = MySQLSession()
+    """Shared database session for users, analyses, and appointments."""
+    db = SessionLocal()
     try:
         yield db
     finally:
